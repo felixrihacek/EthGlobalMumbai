@@ -27,6 +27,9 @@ Threat model: an LLM that can be prompt-injected (endpoint data is untrusted tex
 
 ## Open items for other workstreams (#4 API, #3 Web)
 These cannot be fixed in the agent package and are added to issue #4:
+
+**Status:** items 2-7 are done. For item 1, the API listens on localhost by default, allows `MAX_ACTIVE_RUNS` runs at once and accepts `MAX_RUNS_PER_MINUTE` new live runs per minute. It still has **no authentication**: add it before setting `AGENT_HOST` to anything public.
+
 1. **`POST /api/ask` spends real funds. Add auth.** A shared secret header (e.g. `x-demo-token` from env) checked before `runAgent`, or bind the API to localhost for the demo. Add a simple rate limit (e.g. 1 concurrent run, N per minute).
 2. **`POST /api/runs/:runId/approve` must pass the `runId` from the URL** to `approvals.resolve(approvalId, approve, runId)`. Return 404 for unknown runs.
 3. **Validate the JSON body** (types, not just values) and return 400, not 500, for bad input. `runAgent` re-validates, but the API should answer clearly.
