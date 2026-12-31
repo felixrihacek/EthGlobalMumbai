@@ -23,6 +23,8 @@ export interface ApiDeps {
   webOrigin?: string;
   /** Runs (live or replayed) allowed at once. Each live run can spend money, so keep this small. */
   maxActiveRuns?: number;
+  /** New live runs accepted in any 60 seconds. Replays spend nothing and do not count. */
+  maxRunsPerMinute?: number;
   hub?: RunHub;
   gate?: ApprovalGate;
   /** Test seams. */
@@ -31,6 +33,7 @@ export interface ApiDeps {
   latestRecording?: () => Promise<Recording | undefined>;
   record?: boolean;
   replaySpeed?: number;
+  now?: () => number;
 }
 
 const MAX_JSON_BYTES = 16 * 1024;
@@ -89,6 +92,11 @@ export function createApi(deps: ApiDeps): Server {
   const gate = deps.gate ?? defaultGate;
   const webOrigin = deps.webOrigin ?? "http://localhost:5173";
   const maxActive = deps.maxActiveRuns ?? 3;
+  const maxPerMinute = deps.maxRunsPerMinute ?? 10;
+  // NaN would make every comparison below false and silently switch the limit off.
+  if (!Number.isInteger(maxPerMinute) || maxPerMinute < 1) throw new Error("MAX_RUNS_PER_MINUTE must be a whole number of at least 1");
+  const now = deps.now ?? Date.now;
+  const recentRuns: number[] = [];
   const health = deps.health ?? (() => checkHealth());
   const getRecording = deps.latestRecording ?? (() => latestRecording());
 
@@ -98,6 +106,14 @@ export function createApi(deps: ApiDeps): Server {
   };
   const assertCapacity = () => {
     if (hub.active >= maxActive) throw new HttpError(429, `Too many runs in progress (max ${maxActive}); try again shortly`);
+  };
+
+  /** Call last, once nothing else can refuse the run: it counts the run against the limit. */
+  const takeRunSlot = () => {
+    const t = now();
+    while (recentRuns.length && recentRuns[0] <= t - 60_000) recentRuns.shift();
+    if (recentRuns.length >= maxPerMinute) throw new HttpError(429, `Too many runs started (max ${maxPerMinute} per minute); try again shortly`);
+    recentRuns.push(t);
   };
 
   function streamEvents(req: IncomingMessage, res: ServerResponse, runId: string) {
@@ -136,6 +152,7 @@ export function createApi(deps: ApiDeps): Server {
     if (req.method === "POST" && path === "/api/ask") {
       const ask = parseAsk(await readJson(req));
       assertCapacity();
+      takeRunSlot();
       const { runId } = startRun(ask, { hub, submitAudit: deps.submitAudit, runAgent: deps.runAgent, record: deps.record });
       return send(res, 200, { runId });
     }
@@ -162,7 +179,8 @@ export function createApi(deps: ApiDeps): Server {
       if (typeof body.approvalId !== "string" || typeof body.approve !== "boolean") {
         throw new HttpError(400, "Body must be { approvalId: string, approve: boolean }");
       }
-      // ok=false: unknown id, already decided, timed out, or not this run's approval.
+      if (!hub.has(runMatch[1])) throw new HttpError(404, "Unknown run");
+      // ok=false: unknown approval id, already decided, timed out, or not this run's approval.
       return send(res, 200, { ok: gate.resolve(body.approvalId, body.approve, runMatch[1]) });
     }
 

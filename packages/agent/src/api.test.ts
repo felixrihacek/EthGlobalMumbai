@@ -104,10 +104,12 @@ describe("agent API", () => {
   });
 
   it("POST /api/runs/:id/approve resolves a pending approval for that run only", async () => {
+    const other = (await (await post("/api/ask", { question: "other", budgetTinybars: "5" })).json()) as { runId: string };
     const { runId } = (await (await post("/api/ask", { question: "please approve", budgetTinybars: "10000000" })).json()) as { runId: string };
     const events = await readEvents(runId, async (e) => {
       if (e.type !== "approval_required") return;
-      expect(await (await post(`/api/runs/other-run/approve`, { approvalId: e.approvalId, approve: true })).json()).toEqual({ ok: false });
+      expect((await post(`/api/runs/unknown-run/approve`, { approvalId: e.approvalId, approve: true })).status).toBe(404);
+      expect(await (await post(`/api/runs/${other.runId}/approve`, { approvalId: e.approvalId, approve: true })).json()).toEqual({ ok: false });
       expect(await (await post(`/api/runs/${runId}/approve`, { approvalId: e.approvalId, approve: true })).json()).toEqual({ ok: true });
     });
     expect(events.find((e) => e.type === "approval_resolved")).toMatchObject({ outcome: "approved" });
@@ -134,6 +136,31 @@ describe("agent API", () => {
     const pre = await fetch(`${base}/api/ask`, { method: "OPTIONS" });
     expect(pre.status).toBe(204);
     expect(pre.headers.get("access-control-allow-methods")).toContain("POST");
+  });
+
+  it("limits new live runs per minute with 429; refused requests and replays do not count", async () => {
+    let t = 0;
+    const { s, url } = await start({ maxRunsPerMinute: 2, now: () => t });
+    const ask = async (budgetTinybars = "5") => (await post("/api/ask", { question: "q", budgetTinybars }, url)).status;
+    try {
+      expect(await ask("-1")).toBe(400);
+      expect((await post("/api/replay", {}, url)).status).toBe(200);
+      expect(await ask()).toBe(200);
+      t = 30_000;
+      expect(await ask()).toBe(200);
+      t = 59_999;
+      expect(await ask()).toBe(429);
+      expect((await post("/api/replay", {}, url)).status).toBe(200);
+      t = 60_000; // the first run leaves the window, the second is still in it
+      expect(await ask()).toBe(200);
+      expect(await ask()).toBe(429);
+    } finally {
+      await new Promise((r) => s.close(r));
+    }
+  });
+
+  it.each([0, -1, 1.5, NaN])("refuses to start with maxRunsPerMinute = %s", (maxRunsPerMinute) => {
+    expect(() => createApi({ config, submitAudit: null, maxRunsPerMinute })).toThrow(/MAX_RUNS_PER_MINUTE/);
   });
 
   it("limits concurrent runs with 429", async () => {

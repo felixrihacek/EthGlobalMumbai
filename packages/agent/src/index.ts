@@ -30,6 +30,7 @@ const server = createApi({
   submitAudit: logger?.submit ?? null,
   webOrigin: env.WEB_ORIGIN || `http://localhost:${PORTS.web}`,
   maxActiveRuns: Number(env.MAX_ACTIVE_RUNS || 3),
+  maxRunsPerMinute: Number(env.MAX_RUNS_PER_MINUTE || 10),
 });
 
 server.listen(port, host, () => console.log(`[agent] API on http://${host}:${port}  agent ${config.agentAccount}  audit topic ${config.topicId || "(none)"}`));
