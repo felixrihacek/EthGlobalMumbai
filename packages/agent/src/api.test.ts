@@ -1,5 +1,5 @@
 // The HTTP API on a real port, with a scripted agent instead of Claude + testnet.
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import type { RunEvent } from "@pennyagent/shared";
@@ -43,6 +43,7 @@ const start = async (extra: Partial<ApiDeps> = {}) => {
 };
 beforeAll(async () => ({ s: server, url: base } = await start()));
 afterAll(() => new Promise((r) => server.close(r)));
+afterEach(() => vi.unstubAllEnvs());
 
 const post = (path: string, body: unknown, url = base) =>
   fetch(`${url}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -96,6 +97,28 @@ describe("agent API", () => {
     const r = await post("/api/ask", body);
     expect(r.status).toBe(400);
     expect(((await r.json()) as { error: string }).error).toMatch(msg);
+  });
+
+  it.each([
+    ["12345", "12345"],
+    ["", "50000000"],
+  ])("POST /api/ask without a budget uses DEFAULT_RUN_BUDGET=%j", async (env, expected) => {
+    vi.stubEnv("DEFAULT_RUN_BUDGET", env);
+    const r = await post("/api/ask", { question: "q" });
+    expect(r.status).toBe(200);
+    const { runId } = (await r.json()) as { runId: string };
+    expect((await readEvents(runId))[0]).toEqual({ type: "started", runId, budgetTinybars: expected });
+  });
+
+  it("the default budget cannot exceed the per-run maximum, and an explicit bad budget never falls back to it", async () => {
+    vi.stubEnv("DEFAULT_RUN_BUDGET", "101");
+    vi.stubEnv("MAX_RUN_BUDGET_TINYBARS", "100");
+    const r = await post("/api/ask", { question: "q" });
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as { error: string }).error).toMatch(/exceeds/);
+    for (const budgetTinybars of ["", null, 5, "0"]) {
+      expect((await post("/api/ask", { question: "q", budgetTinybars })).status).toBe(400);
+    }
   });
 
   it("rejects non-JSON bodies", async () => {

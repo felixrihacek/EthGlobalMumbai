@@ -13,7 +13,7 @@ import { approvals as defaultGate, resolvePolicy, type ApprovalGate } from "./po
 import { latestRecording, replayRun, type Recording } from "./replay.js";
 import type { RunOptions } from "./run.js";
 import { RunHub } from "./runs.js";
-import { DEFAULT_MAX_RUN_BUDGET, parseTinybars, validateRunInput } from "./security.js";
+import { DEFAULT_MAX_RUN_BUDGET, DEFAULT_RUN_BUDGET, parseTinybars, validateRunInput } from "./security.js";
 import { startRun } from "./session.js";
 
 export interface ApiDeps {
@@ -75,6 +75,10 @@ function parseAsk(body: Record<string, unknown>): AskRequest {
     approvalAboveTinybars: optionalString(body.approvalAboveTinybars, "approvalAboveTinybars"),
   };
   try {
+    // Only a missing budget gets the default; an empty or malformed one is still refused below.
+    if (body.budgetTinybars === undefined) {
+      ask.budgetTinybars = parseTinybars(process.env.DEFAULT_RUN_BUDGET, "DEFAULT_RUN_BUDGET", DEFAULT_RUN_BUDGET).toString();
+    }
     const maxRun = parseTinybars(process.env.MAX_RUN_BUDGET_TINYBARS, "MAX_RUN_BUDGET_TINYBARS", DEFAULT_MAX_RUN_BUDGET);
     validateRunInput(ask.question, ask.budgetTinybars, maxRun);
     resolvePolicy({ maxPerCallTinybars: ask.maxPerCallTinybars, approvalAboveTinybars: ask.approvalAboveTinybars });

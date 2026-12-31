@@ -3,6 +3,8 @@
 export const MAX_QUESTION_CHARS = 2000;
 /** Hard ceiling for one run, whatever the caller asks for. 2 HBAR by default. */
 export const DEFAULT_MAX_RUN_BUDGET = 200_000_000n;
+/** Budget for an API request that does not send one (0.5 HBAR). Override with DEFAULT_RUN_BUDGET. */
+export const DEFAULT_RUN_BUDGET = 50_000_000n;
 /** Process-wide ceiling across all runs since the agent started. 10 HBAR by default. */
 export const DEFAULT_MAX_TOTAL_SPEND = 1_000_000_000n;
 /** Data returned by an endpoint is capped before it reaches the model (token cost and context stuffing). */
